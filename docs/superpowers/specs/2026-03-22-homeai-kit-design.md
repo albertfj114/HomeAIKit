@@ -68,22 +68,22 @@ All services share a single Docker network (`homeai-net`). Modular stacks join t
 
 **Core services (always started):**
 
-| Service | Image | Port | Purpose |
-|---------|-------|------|---------|
-| Ollama | `ollama/ollama:latest` | 11434 | Local LLM inference |
+| Service | Image | Host Port → Container | Purpose |
+|---------|-------|----------------------|---------|
+| Ollama | `ollama/ollama:latest` | 11434→11434 | Local LLM inference |
 | Open WebUI | `ghcr.io/open-webui/open-webui:main` | 3000→8080 | Chat interface for Ollama |
-| ChromaDB | `chromadb/chroma:latest` | 127.0.0.1:8000 | Vector database for RAG (localhost-only, accessed via internal network) |
-| SearXNG | `searxng/searxng:latest` | 8080 | Private meta-search engine |
-| n8n | `n8nio/n8n:latest` | 5678 | Workflow automation |
-| PostgreSQL | `postgres:16-alpine` | 5432 | n8n backend database |
+| ChromaDB | `chromadb/chroma:latest` | 127.0.0.1:8000→8000 | Vector database for RAG (localhost-only) |
+| SearXNG | `searxng/searxng:latest` | 8080→8080 | Private meta-search engine |
+| n8n | `n8nio/n8n:latest` | 5678→5678 | Workflow automation |
+| PostgreSQL | `postgres:16-alpine` | 5432→5432 | n8n backend database |
 
 **Optional services (--profile extras):**
 
-| Service | Image | Port | Purpose |
-|---------|-------|------|---------|
-| LibreTranslate | `libretranslate/libretranslate:latest` | 5000 | ML translation API |
-| Redis | `redis:7-alpine` | 6379 | Caching layer |
-| ChromaDB Admin | `ghcr.io/flanker/chromadb-admin:latest` | 3002 | Vector DB management UI |
+| Service | Image | Host Port → Container | Purpose |
+|---------|-------|----------------------|---------|
+| LibreTranslate | `libretranslate/libretranslate:latest` | 5000→5000 | ML translation API |
+| Redis | `redis:7-alpine` | 6379→6379 | Caching layer |
+| ChromaDB Admin | `ghcr.io/flanker/chromadb-admin:latest` | 3002→3000 | Vector DB management UI |
 
 ### Service Dependencies
 
