@@ -1,0 +1,49 @@
+# Synology DSM Override
+# Remaps named volumes to bind-mount paths on /volume1/docker/homeai/
+#
+# Usage:
+#   cp synology/docker-compose.override.yml .
+#   docker compose up -d
+#
+# Docker will automatically merge this override with docker-compose.yml.
+
+services:
+  ollama:
+    volumes:
+      - /volume1/docker/homeai/ollama:/root/.ollama
+
+  open-webui:
+    volumes:
+      - /volume1/docker/homeai/open-webui:/app/backend/data
+
+  chromadb:
+    volumes:
+      - /volume1/docker/homeai/chromadb:/chroma/chroma
+
+  searxng:
+    volumes:
+      - ./config/searxng/settings.yml:/etc/searxng/settings.yml:ro
+      - ./config/searxng/limiter.toml:/etc/searxng/limiter.toml:ro
+
+  postgres:
+    volumes:
+      - /volume1/docker/homeai/postgres:/var/lib/postgresql/data
+
+  n8n:
+    volumes:
+      - /volume1/docker/homeai/n8n:/home/node/.n8n
+    # n8n needs write access — set the user to match your DSM user
+    user: "1026:100"
+
+  libretranslate:
+    volumes:
+      - /volume1/docker/homeai/libretranslate:/home/libretranslate/.local
+    # Limit memory on NAS — LibreTranslate can be hungry
+    deploy:
+      resources:
+        limits:
+          memory: 2G
+
+  redis:
+    volumes:
+      - /volume1/docker/homeai/redis:/data
