@@ -250,9 +250,69 @@ A `.zip` file sold on Gumroad for $29 containing the entire folder structure abo
 
 ## Distribution & Marketing
 
-1. **Validation post:** r/selfhosted — "I built a single docker-compose for a complete private AI stack (Ollama + ChromaDB + n8n + SearXNG + Open WebUI). DM me if you want it."
-2. **Gumroad listing:** Product page with screenshots of Open WebUI, n8n workflows, service dashboard
-3. **Growth path:** Kit → YouTube content → Skool community ($20/mo) → sponsorships
+### Step 0: Validation Post (Before Gumroad — Do This First)
+
+Post on r/selfhosted and r/synology to validate demand before spending time on Gumroad listing:
+
+**Subreddits:** r/selfhosted (550K+), r/synology (100K+), r/ollama, r/homelab
+**Timing:** Post on a Tuesday or Wednesday morning (peak engagement)
+
+**Title:** `I built a single docker-compose that brings up a complete private AI stack — Ollama + Open WebUI + ChromaDB + n8n + SearXNG`
+
+**Body:**
+```
+I've been running a self-hosted AI stack on my home server for the past 6 months and got tired
+of piecing together configs from 10 different tutorials every time I wanted to set it up on a
+new machine.
+
+So I built a single docker-compose.yml that brings up the whole thing with one command:
+
+- **Ollama** — local LLM inference (run llama3, mistral, etc. privately)
+- **Open WebUI** — ChatGPT-like interface for your local models
+- **ChromaDB** — vector database for RAG (chat with your own documents)
+- **n8n** — workflow automation connecting all the pieces
+- **SearXNG** — private meta-search engine
+
+Everything is pre-configured to talk to each other. Services are on a shared Docker network,
+health checks are set up, and data persists across restarts.
+
+I also built 5 n8n workflow templates that actually use the stack:
+1. **RAG Chat** — upload a PDF, it chunks/embeds it, then you can ask questions about it
+2. **Private Web Search** — searches via SearXNG, then Ollama summarizes the results
+3. **Knowledge Base Ingest** — send documents via webhook, auto-embeds into ChromaDB
+4. **Web Scrape & Summarize** — give it a URL, get an AI summary back
+5. **Translation Pipeline** — text in, translated text out (via LibreTranslate, optional)
+
+Hardware: runs fine on anything with 8GB+ RAM and 4 cores. I run it on an old MacBook
+running Linux and a Synology DS720+.
+
+Thinking about packaging this up as a proper kit with docs, troubleshooting guide,
+hardware compatibility matrix, and a Synology-specific variant.
+
+Would anyone find this useful? DM me if you want to try the docker-compose.
+
+**Edit:** If there's enough interest I'll put together a polished version with setup docs
+and the workflow templates included.
+```
+
+**Decision criteria:**
+- < 10 DMs: Market doesn't care. Pivot or reframe.
+- 10-20 DMs: Moderate interest. Ship at $29, iterate based on feedback.
+- 20-50 DMs: Strong signal. Ship at $29, start Gumroad immediately.
+- 50+ DMs: Exceptional. Consider $39-49 pricing.
+
+**What to send DMs:** A free preview — the docker-compose.yml only (no workflows, no docs). This validates the core product and creates a natural upsell to the full kit.
+
+### Step 1: Gumroad Listing
+
+After validation, create the Gumroad product page:
+- Product page with screenshots of Open WebUI, n8n workflows, service dashboard
+- Cover image showing the stack diagram
+- Description emphasizing "one command, 90 minutes to running"
+
+### Step 2: Growth Path
+
+Kit → YouTube content ("Private AI on a $400 NAS") → Skool community ($20/mo) → sponsorships (Tailscale, UGREEN, Hetzner all pay homelab creators)
 
 ## Revenue Projection
 
