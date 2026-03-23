@@ -24,7 +24,7 @@ fi
 # Wait for Ollama to be healthy
 echo "Waiting for Ollama to be ready..."
 for i in $(seq 1 30); do
-    if docker exec "$CONTAINER" curl -sf http://localhost:11434/api/tags > /dev/null 2>&1; then
+    if docker exec "$CONTAINER" bash -c 'echo > /dev/tcp/localhost/11434' 2>/dev/null; then
         break
     fi
     if [ "$i" -eq 30 ]; then
