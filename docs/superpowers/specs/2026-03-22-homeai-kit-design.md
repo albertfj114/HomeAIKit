@@ -41,6 +41,9 @@ homeai-kit/
 │   ├── knowledge-base-ingest.json  # Watch folder → auto-embed to ChromaDB
 │   └── web-scrape-summarize.json   # URL → scrape → Ollama summarize
 │
+├── scripts/
+│   └── pull-models.sh              # Helper to pull default Ollama model with progress
+│
 ├── synology/
 │   ├── docker-compose.override.yml # DSM volume path overrides
 │   └── SYNOLOGY-GUIDE.md           # DSM-specific setup (Container Manager, permissions)
@@ -51,6 +54,7 @@ homeai-kit/
 │   ├── WORKFLOWS.md                # How to import & use each workflow
 │   └── TROUBLESHOOTING.md          # Common issues & fixes
 │
+├── LICENSES.md                     # All service licenses listed
 └── README.md                       # Product overview, quick start
 ```
 
@@ -60,15 +64,15 @@ homeai-kit/
 
 ### Full Stack (docker-compose.yml)
 
-All services share a single Docker network (`homeai`).
+All services share a single Docker network (`homeai-net`). Modular stacks join the same external network by name, so services can communicate regardless of how they were started.
 
 **Core services (always started):**
 
 | Service | Image | Port | Purpose |
 |---------|-------|------|---------|
 | Ollama | `ollama/ollama:latest` | 11434 | Local LLM inference |
-| Open WebUI | `ghcr.io/open-webui/open-webui:main` | 3000 | Chat interface for Ollama |
-| ChromaDB | `chromadb/chroma:latest` | 8000 | Vector database for RAG |
+| Open WebUI | `ghcr.io/open-webui/open-webui:main` | 3000→8080 | Chat interface for Ollama |
+| ChromaDB | `chromadb/chroma:latest` | 127.0.0.1:8000 | Vector database for RAG (localhost-only, accessed via internal network) |
 | SearXNG | `searxng/searxng:latest` | 8080 | Private meta-search engine |
 | n8n | `n8nio/n8n:latest` | 5678 | Workflow automation |
 | PostgreSQL | `postgres:16-alpine` | 5432 | n8n backend database |
@@ -113,9 +117,9 @@ All data stored in named Docker volumes:
 
 ## Modular Stacks (stacks/)
 
-Each stack is a self-contained docker-compose that joins an external network (`homeai-net`), allowing services from different stacks to communicate.
+Each stack is a self-contained docker-compose that joins the same external network (`homeai-net`) used by the full stack, allowing services from different stacks to communicate.
 
-**Setup:** `docker network create homeai-net` (once)
+**Setup:** `docker network create homeai-net` (once, before starting any stack)
 
 ### stacks/llm/
 - Ollama + Open WebUI
@@ -174,8 +178,8 @@ Also addresses:
 - **Services:** n8n, LibreTranslate
 
 ### 4. Knowledge Base Ingest
-- **Trigger:** n8n file watcher (polls a local folder)
-- **Flow:** New file detected → extract text → chunk → embed via Ollama → store in ChromaDB with metadata
+- **Trigger:** Webhook (HTTP POST with file upload) — not a file watcher, since inotify events do not reliably propagate into Docker containers via volume mounts
+- **Flow:** Receive file → extract text → chunk → embed via Ollama → store in ChromaDB with metadata
 - **Services:** n8n, Ollama, ChromaDB
 
 ### 5. Web Scrape & Summarize
@@ -189,10 +193,12 @@ Also addresses:
 
 ```env
 # === Ollama ===
-OLLAMA_MODELS=llama3.2:3b    # Models to auto-pull on first start
+# No auto-pull env var exists. Models are pulled manually after startup:
+#   docker exec ollama ollama pull llama3.2:3b
+# See SETUP.md for the full model pull step.
 
 # === Open WebUI ===
-WEBUI_PORT=3000
+WEBUI_PORT=3000               # Host port (container listens on 8080 internally)
 
 # === PostgreSQL (n8n backend) ===
 POSTGRES_USER=homeai
@@ -201,18 +207,21 @@ POSTGRES_DB=n8n
 
 # === n8n ===
 N8N_PORT=5678
-N8N_BASIC_AUTH_USER=admin
-N8N_BASIC_AUTH_PASSWORD=changeme
+# n8n uses interactive owner signup on first visit (no env-var auth).
+# Visit http://localhost:5678 after startup to create your admin account.
 
 # === ChromaDB ===
 CHROMA_PORT=8000
+# ChromaDB token auth (recommended — prevents LAN access to your embeddings)
+CHROMA_SERVER_AUTHN_CREDENTIALS=changeme-generate-a-token
+CHROMA_SERVER_AUTHN_PROVIDER=chromadb.auth.token_authn.TokenAuthenticationServerProvider
 
 # === SearXNG ===
 SEARXNG_PORT=8080
 
 # === Optional: LibreTranslate ===
 LIBRETRANSLATE_PORT=5000
-LIBRETRANSLATE_LANGUAGES=en,es,fr,de,it,pt
+LT_LOAD_ONLY=en,es,fr,de,it,pt   # Limit languages to avoid downloading all 30+ packs
 
 # === Optional: Redis ===
 REDIS_PORT=6379
@@ -253,6 +262,42 @@ A `.zip` file sold on Gumroad for $29 containing the entire folder structure abo
 | 50 | $1,450 |
 | 100 | $2,900 |
 | 200 | $5,800 |
+
+---
+
+## Ollama Model Initialization
+
+Ollama does not support auto-pulling models via environment variable. The setup guide must include an explicit post-startup step:
+
+1. Wait for `ollama` container to be healthy
+2. Run: `docker exec ollama ollama pull llama3.2:3b` (or user's chosen model)
+3. Wait for download to complete (~2 GB for 3B, ~5 GB for 7B — 10-40 min on typical home connections)
+4. Verify: `docker exec ollama ollama list`
+
+Open WebUI will show "no models available" until this completes. SETUP.md must warn about this clearly.
+
+**Optional enhancement:** Include a `scripts/pull-models.sh` helper that pulls a default model and shows progress.
+
+---
+
+## Licensing
+
+All services are open source but with varying licenses:
+
+| Service | License | Implication for $29 product |
+|---------|---------|----------------------------|
+| Ollama | MIT | No restrictions |
+| Open WebUI | MIT | No restrictions |
+| ChromaDB | Apache 2.0 | No restrictions |
+| SearXNG | AGPL-3.0 | Fine — we don't modify or distribute the source |
+| PostgreSQL | PostgreSQL License | No restrictions |
+| n8n | Sustainable Use License | Grey area — we sell config files referencing n8n, not n8n itself |
+| LibreTranslate | AGPL-3.0 | Fine — same as SearXNG |
+| Redis | Redis Source Available License (RSAL) | Fine for self-hosted use |
+
+**Key note:** The product ships Docker Compose configuration files and n8n workflow JSON exports. It does not bundle, redistribute, or modify any of these services. The buyer pulls official images from Docker Hub. A `LICENSES.md` file in the kit will list all service licenses for transparency.
+
+**Recommended:** Verify n8n's Sustainable Use License permits referencing n8n in a paid configuration product before launch.
 
 ---
 
