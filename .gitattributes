@@ -1,0 +1,2 @@
+# Exclude internal docs from distribution zip
+docs/superpowers/ export-ignore
