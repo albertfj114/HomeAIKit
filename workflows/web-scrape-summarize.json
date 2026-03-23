@@ -1,0 +1,99 @@
+{
+  "name": "Web Scrape and Summarize",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "summarize",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "summarize-webhook",
+      "name": "Summarize Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [220, 300],
+      "webhookId": "summarize"
+    },
+    {
+      "parameters": {
+        "url": "={{ $json.body.url }}",
+        "options": {
+          "timeout": 30000,
+          "response": {
+            "response": {
+              "fullResponse": false
+            }
+          }
+        }
+      },
+      "id": "fetch-page",
+      "name": "Fetch Page",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [440, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Strip HTML tags and extract readable text\nconst html = typeof $input.first().json.data === 'string' \n  ? $input.first().json.data \n  : JSON.stringify($input.first().json);\n\n// Remove script and style tags with content\nlet text = html\n  .replace(/<script[^>]*>[\\s\\S]*?<\\/script>/gi, '')\n  .replace(/<style[^>]*>[\\s\\S]*?<\\/style>/gi, '')\n  .replace(/<nav[^>]*>[\\s\\S]*?<\\/nav>/gi, '')\n  .replace(/<header[^>]*>[\\s\\S]*?<\\/header>/gi, '')\n  .replace(/<footer[^>]*>[\\s\\S]*?<\\/footer>/gi, '')\n  .replace(/<[^>]+>/g, ' ')\n  .replace(/&nbsp;/g, ' ')\n  .replace(/&amp;/g, '&')\n  .replace(/&lt;/g, '<')\n  .replace(/&gt;/g, '>')\n  .replace(/&quot;/g, '\"')\n  .replace(/\\s+/g, ' ')\n  .trim();\n\n// Truncate to ~4000 chars to fit in LLM context\nif (text.length > 4000) {\n  text = text.substring(0, 4000) + '...';\n}\n\nreturn [{ json: { text: text, url: $('Summarize Webhook').item.json.body.url } }];"
+      },
+      "id": "extract-text",
+      "name": "Extract Text",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [660, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://ollama:11434/api/chat",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ model: 'llama3.2:3b', messages: [{ role: 'system', content: 'You are a summarization assistant. Provide a clear, concise summary of the following web page content. Include the key points, main arguments, and any important details. Keep it to 3-5 paragraphs.' }, { role: 'user', content: 'URL: ' + $json.url + '\\n\\nPage content:\\n' + $json.text }], stream: false }) }}",
+        "options": {
+          "timeout": 120000
+        }
+      },
+      "id": "summarize-ollama",
+      "name": "Summarize with Ollama",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [880, 300]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ url: $('Extract Text').item.json.url, summary: $json.message ? $json.message.content : 'No summary generated', model: 'llama3.2:3b' }) }}"
+      },
+      "id": "summarize-response",
+      "name": "Summarize Response",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [1100, 300]
+    }
+  ],
+  "connections": {
+    "Summarize Webhook": {
+      "main": [[{ "node": "Fetch Page", "type": "main", "index": 0 }]]
+    },
+    "Fetch Page": {
+      "main": [[{ "node": "Extract Text", "type": "main", "index": 0 }]]
+    },
+    "Extract Text": {
+      "main": [[{ "node": "Summarize with Ollama", "type": "main", "index": 0 }]]
+    },
+    "Summarize with Ollama": {
+      "main": [[{ "node": "Summarize Response", "type": "main", "index": 0 }]]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "meta": {
+    "instanceId": "homeai-kit"
+  },
+  "tags": [
+    { "name": "HomeAI Kit" },
+    { "name": "Scraping" }
+  ]
+}

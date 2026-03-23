@@ -1,0 +1,94 @@
+{
+  "name": "Knowledge Base Ingest",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "ingest",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "ingest-webhook",
+      "name": "Ingest Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [220, 300],
+      "webhookId": "ingest"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Chunk text into overlapping pieces for embedding\nconst body = $input.first().json.body;\nconst text = body.text;\nconst collection = body.collection || 'knowledge-base';\nconst metadata = body.metadata || {};\nconst chunkSize = 500;\nconst overlap = 50;\n\nconst chunks = [];\nfor (let i = 0; i < text.length; i += chunkSize - overlap) {\n  const chunk = text.slice(i, i + chunkSize);\n  if (chunk.trim().length > 0) {\n    chunks.push({\n      text: chunk,\n      collection: collection,\n      metadata: { ...metadata, chunk_index: chunks.length },\n      id: `${metadata.source || 'doc'}-${Date.now()}-${chunks.length}`\n    });\n  }\n}\n\nreturn chunks.map(c => ({ json: c }));"
+      },
+      "id": "chunk-text",
+      "name": "Chunk Text",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [440, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://ollama:11434/api/embed",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ model: 'nomic-embed-text', input: $json.text }) }}",
+        "options": {}
+      },
+      "id": "embed-chunk",
+      "name": "Embed Chunk",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [660, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=http://chromadb:8000/api/v2/tenants/default_tenant/databases/default_database/collections/{{ $('Chunk Text').item.json.collection }}/add",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ ids: [$('Chunk Text').item.json.id], embeddings: [$json.embeddings[0]], documents: [$('Chunk Text').item.json.text], metadatas: [$('Chunk Text').item.json.metadata] }) }}",
+        "options": {}
+      },
+      "id": "store-chromadb",
+      "name": "Store in ChromaDB",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [880, 300]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ status: 'ingested', collection: $('Chunk Text').first().json.collection, chunks: $('Chunk Text').all().length }) }}"
+      },
+      "id": "ingest-response",
+      "name": "Ingest Response",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [1100, 300]
+    }
+  ],
+  "connections": {
+    "Ingest Webhook": {
+      "main": [[{ "node": "Chunk Text", "type": "main", "index": 0 }]]
+    },
+    "Chunk Text": {
+      "main": [[{ "node": "Embed Chunk", "type": "main", "index": 0 }]]
+    },
+    "Embed Chunk": {
+      "main": [[{ "node": "Store in ChromaDB", "type": "main", "index": 0 }]]
+    },
+    "Store in ChromaDB": {
+      "main": [[{ "node": "Ingest Response", "type": "main", "index": 0 }]]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "meta": {
+    "instanceId": "homeai-kit"
+  },
+  "tags": [
+    { "name": "HomeAI Kit" },
+    { "name": "Knowledge Base" }
+  ]
+}
