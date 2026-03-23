@@ -2,6 +2,17 @@
 
 ## Common Issues
 
+### Open WebUI shows "connection refused" or takes 15-20 minutes to start
+
+**Cause:** On first run, Open WebUI runs 30+ database migrations and downloads a sentence-transformer embedding model (~90 MB). On machines with 2-4 cores, this can take 15-20 minutes. This is a one-time cost — subsequent starts are fast (~30 seconds).
+
+**Fix:** Just wait. Check progress with:
+```bash
+docker logs -f homeai-open-webui
+```
+
+You'll see migration messages like `Running upgrade ...`. Once you see `Uvicorn running on http://0.0.0.0:8080`, it's ready. If the container keeps restarting, check memory — Open WebUI needs ~750 MB of RAM.
+
 ### "No models available" in Open WebUI
 
 **Cause:** Ollama hasn't finished downloading a model yet.

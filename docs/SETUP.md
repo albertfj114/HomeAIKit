@@ -38,7 +38,9 @@ Optional: adjust ports if you have conflicts (see `.env` comments).
 docker compose up -d
 ```
 
-Docker will pull all images on first run. This takes 5-10 minutes depending on your internet speed.
+Docker will pull all images on first run. This takes 5-15 minutes depending on your internet speed. Open WebUI (~4 GB) is the largest image.
+
+> **First-run note:** Open WebUI takes 15-20 minutes on first startup to run database migrations and download embedding models. This is a one-time cost — subsequent starts take ~30 seconds. Don't worry if it shows "unhealthy" initially.
 
 Check that everything started:
 
