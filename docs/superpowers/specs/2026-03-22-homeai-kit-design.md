@@ -325,6 +325,72 @@ Kit → YouTube content ("Private AI on a $400 NAS") → Skool community ($20/mo
 
 ---
 
+## Testing Strategy
+
+### Test Environment: MacBook Linux Mint (192.168.0.15)
+
+Before shipping, the full stack and modular stacks must be validated on the MacBook Linux Mint server:
+
+- **IP:** 192.168.0.15
+- **CPU:** Intel i7-4558U (2 cores / 4 threads)
+- **RAM:** 16 GB
+- **Storage:** 456 GB SSD (~377 GB free)
+- **OS:** Linux Mint (headless)
+- **Docker:** Installed, running, at `/opt/docker/`
+
+**Pre-test cleanup:** Stop existing services (Ollama, ChromaDB, LibreTranslate, SearXNG, scraper-control) that would conflict on the same ports. The kit should start cleanly on a machine with Docker but no conflicting services.
+
+### Test Plan
+
+**Phase 1 — Full Stack Cold Start**
+1. SSH into Linux Mint, create test directory: `/opt/docker/homeai-kit-test/`
+2. Copy kit files to test directory
+3. Copy `.env.example` to `.env`, set real passwords
+4. Run `docker compose up -d`
+5. Verify all core services are healthy: `docker compose ps`
+6. Verify each service responds:
+   - Ollama: `curl http://localhost:11434/api/tags`
+   - Open WebUI: `curl -s -o /dev/null -w "%{http_code}" http://localhost:3000`
+   - ChromaDB: `curl http://localhost:8000/api/v2/heartbeat`
+   - SearXNG: `curl http://localhost:8080/healthz`
+   - n8n: `curl -s -o /dev/null -w "%{http_code}" http://localhost:5678`
+   - PostgreSQL: `docker exec homeai-postgres pg_isready`
+7. Run `scripts/pull-models.sh` — verify model downloads successfully
+8. Open WebUI: confirm model appears in model list after pull
+9. Test extras profile: `docker compose --profile extras up -d`
+10. Verify LibreTranslate, Redis, ChromaDB Admin respond
+
+**Phase 2 — Modular Stacks**
+1. `docker compose down` (stop full stack)
+2. `docker network create homeai-net`
+3. Start stacks individually: llm → rag → search → automation
+4. Verify cross-stack communication (e.g., n8n can reach Ollama via `http://ollama:11434`)
+
+**Phase 3 — Workflow Validation**
+1. Import each n8n workflow JSON via the n8n UI
+2. Test RAG Chat: POST a text document, ask a question, verify answer references the document
+3. Test Private Web Search: POST a query, verify summarized results
+4. Test Knowledge Base Ingest: POST a file, verify embedding appears in ChromaDB
+5. Test Web Scrape & Summarize: POST a URL, verify summary returned
+6. Test Translation Pipeline (extras profile): POST text, verify translation
+
+**Phase 4 — Synology Variant (on DS720+)**
+1. Copy kit to Synology: `/volume1/docker/homeai-kit-test/`
+2. Apply override: `cp synology/docker-compose.override.yml .`
+3. Run `/usr/local/bin/docker compose up -d`
+4. Repeat Phase 1 health checks
+5. Note: Ollama on J4125 will be slow — verify it works, document expected performance
+
+### Pass Criteria
+
+- All core services start and respond within 2 minutes (excluding model pull)
+- All 5 workflow templates import without errors
+- At least 3/5 workflows execute successfully end-to-end
+- Synology variant starts without path/permission errors
+- `docker compose down && docker compose up -d` brings everything back cleanly
+
+---
+
 ## Ollama Model Initialization
 
 Ollama does not support auto-pulling models via environment variable. The setup guide must include an explicit post-startup step:
