@@ -1,0 +1,265 @@
+# HomeAI Kit — Design Spec
+
+**Date:** 2026-03-22
+**Product:** Self-hosted private AI stack, packaged as a Gumroad digital download ($29)
+**Target audience:** Home lab enthusiasts (any Linux box) + Synology NAS owners
+
+---
+
+## Problem
+
+Running a private AI stack at home requires assembling 6+ services from separate tutorials, debugging networking issues, and wiring them together. This takes 20-40 hours for most people. No one sells a validated, pre-configured bundle.
+
+## Solution
+
+A single `.zip` containing a tested `docker-compose.yml` that brings up a complete private AI stack in one command, plus modular stacks for users who want individual pieces. Includes 5 pre-built n8n workflow templates that demonstrate real use cases.
+
+---
+
+## Product Structure
+
+```
+homeai-kit/
+├── docker-compose.yml              # Full stack — one command, everything
+├── .env.example                    # All variables documented with defaults
+│
+├── stacks/                         # Modular — pick what you need
+│   ├── llm/docker-compose.yml      # Ollama + Open WebUI
+│   ├── rag/docker-compose.yml      # ChromaDB + ChromaDB Admin
+│   ├── search/docker-compose.yml   # SearXNG
+│   ├── automation/docker-compose.yml # n8n + PostgreSQL
+│   └── extras/docker-compose.yml   # LibreTranslate, Redis (optional)
+│
+├── config/
+│   ├── searxng/settings.yml        # Pre-tuned SearXNG config
+│   └── searxng/limiter.toml        # Rate limiting disabled (private use)
+│
+├── workflows/                      # n8n workflow JSON exports
+│   ├── rag-chat-with-docs.json     # Upload PDF → chunk → embed → chat
+│   ├── private-web-search.json     # Query → SearXNG → Ollama summary
+│   ├── translation-pipeline.json   # Text in → LibreTranslate → text out
+│   ├── knowledge-base-ingest.json  # Watch folder → auto-embed to ChromaDB
+│   └── web-scrape-summarize.json   # URL → scrape → Ollama summarize
+│
+├── synology/
+│   ├── docker-compose.override.yml # DSM volume path overrides
+│   └── SYNOLOGY-GUIDE.md           # DSM-specific setup (Container Manager, permissions)
+│
+├── docs/
+│   ├── SETUP.md                    # 90-minute zero-to-running checklist
+│   ├── HARDWARE.md                 # What runs on what (RAM/CPU requirements)
+│   ├── WORKFLOWS.md                # How to import & use each workflow
+│   └── TROUBLESHOOTING.md          # Common issues & fixes
+│
+└── README.md                       # Product overview, quick start
+```
+
+---
+
+## Service Architecture
+
+### Full Stack (docker-compose.yml)
+
+All services share a single Docker network (`homeai`).
+
+**Core services (always started):**
+
+| Service | Image | Port | Purpose |
+|---------|-------|------|---------|
+| Ollama | `ollama/ollama:latest` | 11434 | Local LLM inference |
+| Open WebUI | `ghcr.io/open-webui/open-webui:main` | 3000 | Chat interface for Ollama |
+| ChromaDB | `chromadb/chroma:latest` | 8000 | Vector database for RAG |
+| SearXNG | `searxng/searxng:latest` | 8080 | Private meta-search engine |
+| n8n | `n8nio/n8n:latest` | 5678 | Workflow automation |
+| PostgreSQL | `postgres:16-alpine` | 5432 | n8n backend database |
+
+**Optional services (--profile extras):**
+
+| Service | Image | Port | Purpose |
+|---------|-------|------|---------|
+| LibreTranslate | `libretranslate/libretranslate:latest` | 5000 | ML translation API |
+| Redis | `redis:7-alpine` | 6379 | Caching layer |
+| ChromaDB Admin | `ghcr.io/flanker/chromadb-admin:latest` | 3002 | Vector DB management UI |
+
+### Service Dependencies
+
+```
+Open WebUI → Ollama (OLLAMA_BASE_URL)
+n8n → PostgreSQL (DB backend)
+n8n → Ollama (via workflow HTTP requests)
+n8n → ChromaDB (via workflow HTTP requests)
+n8n → SearXNG (via workflow HTTP requests)
+```
+
+### Docker Compose Profiles
+
+- Default: `docker compose up -d` starts all core services
+- Extras: `docker compose --profile extras up -d` adds LibreTranslate, Redis, ChromaDB Admin
+
+### Data Persistence
+
+All data stored in named Docker volumes:
+
+| Volume | Service | Contains |
+|--------|---------|----------|
+| `ollama_data` | Ollama | Downloaded models |
+| `openwebui_data` | Open WebUI | Chat history, settings |
+| `chromadb_data` | ChromaDB | Vector embeddings |
+| `searxng_data` | SearXNG | Runtime state |
+| `n8n_data` | n8n | Workflows, credentials |
+| `postgres_data` | PostgreSQL | n8n database |
+
+---
+
+## Modular Stacks (stacks/)
+
+Each stack is a self-contained docker-compose that joins an external network (`homeai-net`), allowing services from different stacks to communicate.
+
+**Setup:** `docker network create homeai-net` (once)
+
+### stacks/llm/
+- Ollama + Open WebUI
+- Open WebUI configured to connect to Ollama on shared network
+- Standalone use case: just want a local ChatGPT alternative
+
+### stacks/rag/
+- ChromaDB + ChromaDB Admin
+- Exposes vector DB on shared network
+- Standalone use case: vector storage for any app
+
+### stacks/search/
+- SearXNG with pre-tuned settings
+- Standalone use case: private search engine
+
+### stacks/automation/
+- n8n + PostgreSQL
+- Standalone use case: workflow automation without the AI stack
+
+### stacks/extras/
+- LibreTranslate + Redis
+- Both optional, both on shared network
+
+---
+
+## Synology Variant
+
+A `docker-compose.override.yml` that remaps bind-mount paths to DSM conventions:
+
+- Linux default: `./data/<service>/`
+- Synology override: `/volume1/docker/homeai/<service>/`
+
+Also addresses:
+- DSM Container Manager import instructions
+- Permission fixes (PUID/PGID)
+- Memory limits for constrained NAS hardware
+- Which services to skip on low-RAM NAS (< 8 GB)
+
+---
+
+## n8n Workflow Templates (5 total)
+
+### 1. RAG Chat with Documents
+- **Trigger:** Webhook (HTTP POST with PDF/text)
+- **Flow:** Extract text → chunk (500 char, 50 overlap) → embed via Ollama → store in ChromaDB → query with user question → Ollama generates answer with context
+- **Services:** n8n, Ollama, ChromaDB
+
+### 2. Private Web Search
+- **Trigger:** Webhook (HTTP POST with query)
+- **Flow:** Query SearXNG → collect top 5 results → Ollama summarizes findings → return structured response
+- **Services:** n8n, SearXNG, Ollama
+
+### 3. Translation Pipeline
+- **Trigger:** Webhook (HTTP POST with text + target language)
+- **Flow:** Detect source language → LibreTranslate API → return translation
+- **Services:** n8n, LibreTranslate
+
+### 4. Knowledge Base Ingest
+- **Trigger:** n8n file watcher (polls a local folder)
+- **Flow:** New file detected → extract text → chunk → embed via Ollama → store in ChromaDB with metadata
+- **Services:** n8n, Ollama, ChromaDB
+
+### 5. Web Scrape & Summarize
+- **Trigger:** Webhook (HTTP POST with URL)
+- **Flow:** Fetch page → extract text → Ollama summarize → optionally embed in ChromaDB → return summary
+- **Services:** n8n, Ollama, ChromaDB (optional)
+
+---
+
+## Environment Configuration (.env.example)
+
+```env
+# === Ollama ===
+OLLAMA_MODELS=llama3.2:3b    # Models to auto-pull on first start
+
+# === Open WebUI ===
+WEBUI_PORT=3000
+
+# === PostgreSQL (n8n backend) ===
+POSTGRES_USER=homeai
+POSTGRES_PASSWORD=changeme-generate-a-real-password
+POSTGRES_DB=n8n
+
+# === n8n ===
+N8N_PORT=5678
+N8N_BASIC_AUTH_USER=admin
+N8N_BASIC_AUTH_PASSWORD=changeme
+
+# === ChromaDB ===
+CHROMA_PORT=8000
+
+# === SearXNG ===
+SEARXNG_PORT=8080
+
+# === Optional: LibreTranslate ===
+LIBRETRANSLATE_PORT=5000
+LIBRETRANSLATE_LANGUAGES=en,es,fr,de,it,pt
+
+# === Optional: Redis ===
+REDIS_PORT=6379
+```
+
+---
+
+## Hardware Requirements
+
+| Setup | RAM | CPU | Storage | What runs well |
+|-------|-----|-----|---------|----------------|
+| Minimum | 8 GB | 4 cores | 20 GB | Ollama (3B model) + Open WebUI + SearXNG |
+| Recommended | 16 GB | 4+ cores | 50 GB | Full core stack with 7B models |
+| Full | 32 GB+ | 8+ cores | 100 GB+ | Everything + larger models (13B+) |
+
+**Synology-specific:**
+- DS720+ (J4125, 2-18 GB): Can run everything except large Ollama models. Use 3B models.
+- DS923+ (Ryzen R1600, 4-32 GB): Full stack comfortable with 7B models.
+- DS1621+ and above: Full stack with 13B+ models.
+
+---
+
+## Deliverable
+
+A `.zip` file sold on Gumroad for $29 containing the entire folder structure above. Buyer downloads, unzips, copies `.env.example` to `.env`, edits passwords, runs `docker compose up -d`.
+
+## Distribution & Marketing
+
+1. **Validation post:** r/selfhosted — "I built a single docker-compose for a complete private AI stack (Ollama + ChromaDB + n8n + SearXNG + Open WebUI). DM me if you want it."
+2. **Gumroad listing:** Product page with screenshots of Open WebUI, n8n workflows, service dashboard
+3. **Growth path:** Kit → YouTube content → Skool community ($20/mo) → sponsorships
+
+## Revenue Projection
+
+| Sales/Month | Revenue |
+|-------------|---------|
+| 20 | $580 |
+| 50 | $1,450 |
+| 100 | $2,900 |
+| 200 | $5,800 |
+
+---
+
+## Out of Scope (V1)
+
+- No custom application code (just Docker configs + n8n workflows)
+- No web UI/dashboard for the kit itself
+- No auto-update mechanism
+- No Kubernetes/Swarm support
+- No GPU passthrough config (Ollama handles CPU-only gracefully)
