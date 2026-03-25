@@ -1,0 +1,65 @@
+{
+  "name": "Translation Pipeline",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "translate",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "translate-webhook",
+      "name": "Translate Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [220, 300],
+      "webhookId": "translate"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://libretranslate:5000/translate",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ q: $json.body.text, source: $json.body.source || 'auto', target: $json.body.target || 'es', format: 'text' }) }}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "libretranslate",
+      "name": "LibreTranslate",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [440, 300]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ original: $('Translate Webhook').item.json.body.text, translated: $json.translatedText, source: $('Translate Webhook').item.json.body.source || 'auto', target: $('Translate Webhook').item.json.body.target || 'es' }) }}"
+      },
+      "id": "translate-response",
+      "name": "Translation Response",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [660, 300]
+    }
+  ],
+  "connections": {
+    "Translate Webhook": {
+      "main": [[{ "node": "LibreTranslate", "type": "main", "index": 0 }]]
+    },
+    "LibreTranslate": {
+      "main": [[{ "node": "Translation Response", "type": "main", "index": 0 }]]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "meta": {
+    "instanceId": "homeai-kit"
+  },
+  "tags": [
+    { "name": "HomeAI Kit" },
+    { "name": "Translation" }
+  ]
+}

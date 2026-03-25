@@ -1,0 +1,16 @@
+# Environment (contains passwords)
+.env
+
+# Docker runtime
+data/
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# IDE
+.vscode/
+.idea/
+
+# Distribution
+*.zip

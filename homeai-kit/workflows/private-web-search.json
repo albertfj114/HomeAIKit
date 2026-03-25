@@ -1,0 +1,92 @@
+{
+  "name": "Private Web Search",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "search",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "search-webhook",
+      "name": "Search Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [220, 300],
+      "webhookId": "search"
+    },
+    {
+      "parameters": {
+        "url": "=http://searxng:8080/search?q={{ encodeURIComponent($json.body.query) }}&format=json&engines=google,duckduckgo,bing&pageno=1",
+        "options": {}
+      },
+      "id": "searxng-query",
+      "name": "Query SearXNG",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [440, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Extract top 5 search results\nconst results = $input.first().json.results || [];\nconst top5 = results.slice(0, 5).map((r, i) => ({\n  position: i + 1,\n  title: r.title,\n  url: r.url,\n  snippet: r.content || ''\n}));\n\nconst summary = top5.map(r => \n  `${r.position}. ${r.title}\\n   URL: ${r.url}\\n   ${r.snippet}`\n).join('\\n\\n');\n\nreturn [{ json: { results: top5, summary: summary, query: $('Search Webhook').item.json.body.query } }];"
+      },
+      "id": "extract-results",
+      "name": "Extract Results",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [660, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://ollama:11434/api/chat",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ model: 'llama3.2:3b', messages: [{ role: 'system', content: 'You are a research assistant. Summarize the following search results into a concise, informative answer. Include relevant source URLs.' }, { role: 'user', content: 'Search query: ' + $json.query + '\\n\\nSearch results:\\n' + $json.summary }], stream: false }) }}",
+        "options": {
+          "timeout": 120000
+        }
+      },
+      "id": "summarize",
+      "name": "Summarize with Ollama",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [880, 300]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ query: $('Extract Results').item.json.query, summary: $json.message ? $json.message.content : 'No summary generated', sources: $('Extract Results').item.json.results }) }}"
+      },
+      "id": "search-response",
+      "name": "Search Response",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [1100, 300]
+    }
+  ],
+  "connections": {
+    "Search Webhook": {
+      "main": [[{ "node": "Query SearXNG", "type": "main", "index": 0 }]]
+    },
+    "Query SearXNG": {
+      "main": [[{ "node": "Extract Results", "type": "main", "index": 0 }]]
+    },
+    "Extract Results": {
+      "main": [[{ "node": "Summarize with Ollama", "type": "main", "index": 0 }]]
+    },
+    "Summarize with Ollama": {
+      "main": [[{ "node": "Search Response", "type": "main", "index": 0 }]]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "meta": {
+    "instanceId": "homeai-kit"
+  },
+  "tags": [
+    { "name": "HomeAI Kit" },
+    { "name": "Search" }
+  ]
+}

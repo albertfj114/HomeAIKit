@@ -1,0 +1,52 @@
+# HomeAI Kit — LLM Stack (Ollama + Open WebUI)
+# Standalone local ChatGPT alternative.
+#
+# Setup:
+#   docker network create homeai-net    # once, if not already created
+#   docker compose up -d
+#   docker exec homeai-ollama ollama pull llama3.2:3b
+#
+# Then visit http://localhost:3000
+
+services:
+  ollama:
+    image: ollama/ollama:latest
+    container_name: homeai-ollama
+    ports:
+      - "${OLLAMA_PORT:-11434}:11434"
+    volumes:
+      - ollama_data:/root/.ollama
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c 'echo > /dev/tcp/localhost/11434'"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+    restart: unless-stopped
+    networks:
+      - homeai-net
+
+  open-webui:
+    image: ghcr.io/open-webui/open-webui:main
+    container_name: homeai-open-webui
+    ports:
+      - "${WEBUI_PORT:-3000}:8080"
+    environment:
+      OLLAMA_BASE_URL: http://ollama:11434
+      WEBUI_AUTH: "true"
+    volumes:
+      - openwebui_data:/app/backend/data
+    depends_on:
+      ollama:
+        condition: service_healthy
+    restart: unless-stopped
+    networks:
+      - homeai-net
+
+volumes:
+  ollama_data:
+  openwebui_data:
+
+networks:
+  homeai-net:
+    external: true

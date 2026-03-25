@@ -100,4 +100,4 @@ See [docs/HARDWARE.md](docs/HARDWARE.md) for details and Synology model compatib
 
 ## Support
 
-Questions? Issues? Email support@homeaikit.com
+Questions? Issues? Email support@linkedbits.net

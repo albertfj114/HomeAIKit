@@ -1,0 +1,178 @@
+{
+  "name": "RAG Chat with Documents",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "rag-ingest",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "ingest-webhook",
+      "name": "Ingest Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [220, 300],
+      "webhookId": "rag-ingest"
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "rag-query",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "query-webhook",
+      "name": "Query Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [220, 700],
+      "webhookId": "rag-query"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Chunk text into overlapping pieces\nconst text = $input.first().json.body.text;\nconst collection = $input.first().json.body.collection || 'default';\nconst source = $input.first().json.body.source || 'unknown';\nconst chunkSize = 500;\nconst overlap = 50;\n\nconst chunks = [];\nfor (let i = 0; i < text.length; i += chunkSize - overlap) {\n  const chunk = text.slice(i, i + chunkSize);\n  if (chunk.trim().length > 0) {\n    chunks.push({\n      text: chunk,\n      collection: collection,\n      source: source,\n      chunk_index: chunks.length,\n      id: `${source}-chunk-${chunks.length}`\n    });\n  }\n}\n\nreturn chunks.map(c => ({ json: c }));"
+      },
+      "id": "chunk-text",
+      "name": "Chunk Text",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [440, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://ollama:11434/api/embed",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ model: 'nomic-embed-text', input: $json.text }) }}",
+        "options": {}
+      },
+      "id": "embed-chunk",
+      "name": "Embed Chunk",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [660, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=http://chromadb:8000/api/v2/tenants/default_tenant/databases/default_database/collections/{{ $('Chunk Text').item.json.collection }}/add",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ ids: [$('Chunk Text').item.json.id], embeddings: [$json.embeddings[0]], documents: [$('Chunk Text').item.json.text], metadatas: [{ source: $('Chunk Text').item.json.source, chunk_index: $('Chunk Text').item.json.chunk_index }] }) }}",
+        "options": {}
+      },
+      "id": "store-chromadb",
+      "name": "Store in ChromaDB",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [880, 300]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ status: 'ingested', chunks: $('Chunk Text').all().length }) }}"
+      },
+      "id": "ingest-response",
+      "name": "Ingest Response",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [1100, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://ollama:11434/api/embed",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ model: 'nomic-embed-text', input: $json.body.question }) }}",
+        "options": {}
+      },
+      "id": "embed-question",
+      "name": "Embed Question",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [440, 700]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=http://chromadb:8000/api/v2/tenants/default_tenant/databases/default_database/collections/{{ $('Query Webhook').item.json.body.collection || 'default' }}/query",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ query_embeddings: [$json.embeddings[0]], n_results: 3 }) }}",
+        "options": {}
+      },
+      "id": "query-chromadb",
+      "name": "Query ChromaDB",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [660, 700]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://ollama:11434/api/chat",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ model: 'llama3.2:3b', messages: [{ role: 'system', content: 'You are a helpful assistant. Answer the question using ONLY the provided context. If the context does not contain the answer, say so.' }, { role: 'user', content: 'Context:\\n' + ($json.documents ? $json.documents[0].join('\\n\\n') : 'No context found') + '\\n\\nQuestion: ' + $('Query Webhook').item.json.body.question }], stream: false }) }}",
+        "options": {
+          "timeout": 120000
+        }
+      },
+      "id": "generate-answer",
+      "name": "Generate Answer",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [880, 700]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ answer: $json.message ? $json.message.content : 'No answer generated', model: 'llama3.2:3b' }) }}"
+      },
+      "id": "query-response",
+      "name": "Query Response",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [1100, 700]
+    }
+  ],
+  "connections": {
+    "Ingest Webhook": {
+      "main": [[{ "node": "Chunk Text", "type": "main", "index": 0 }]]
+    },
+    "Chunk Text": {
+      "main": [[{ "node": "Embed Chunk", "type": "main", "index": 0 }]]
+    },
+    "Embed Chunk": {
+      "main": [[{ "node": "Store in ChromaDB", "type": "main", "index": 0 }]]
+    },
+    "Store in ChromaDB": {
+      "main": [[{ "node": "Ingest Response", "type": "main", "index": 0 }]]
+    },
+    "Query Webhook": {
+      "main": [[{ "node": "Embed Question", "type": "main", "index": 0 }]]
+    },
+    "Embed Question": {
+      "main": [[{ "node": "Query ChromaDB", "type": "main", "index": 0 }]]
+    },
+    "Query ChromaDB": {
+      "main": [[{ "node": "Generate Answer", "type": "main", "index": 0 }]]
+    },
+    "Generate Answer": {
+      "main": [[{ "node": "Query Response", "type": "main", "index": 0 }]]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "meta": {
+    "instanceId": "homeai-kit"
+  },
+  "tags": [
+    { "name": "HomeAI Kit" },
+    { "name": "RAG" }
+  ]
+}
