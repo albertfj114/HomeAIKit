@@ -100,4 +100,4 @@ See [docs/HARDWARE.md](docs/HARDWARE.md) for details and Synology model compatib
 
 ## Support
 
-Questions? Issues? Email support@linkedbits.net
+Questions? Issues? Visit http://linkedbits.net and leave a message
